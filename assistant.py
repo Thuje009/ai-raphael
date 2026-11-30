@@ -20,7 +20,6 @@ import pyautogui
 import pygetwindow as gw
 from yt_dlp import YoutubeDL
 
-from occasions import OCCASIONS
 import occasions
 
 try:
@@ -106,7 +105,7 @@ def startup_greeting(config=None):
     cfg = config or {}
     if not cfg.get("proactive_greetings", True):
         return greeting()
-    due = OCCASIONS.due_occasion(cfg=cfg)
+    due = occasions.due_occasion(cfg=cfg)      
     if not due:
         return greeting()
 
