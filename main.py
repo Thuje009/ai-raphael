@@ -15,7 +15,7 @@ except Exception:
 from speech import speak, record_and_recognize
 from ad_skipper import start_auto_skip_ads, stop_auto_skip_ads
 from reminder import start_reminder_system, stop_reminder_system, pop_due, handle_due
-from assistant import find_wake_word, strip_wake_words, interpret, handle_command
+from assistant import find_wake_word, startup_greeting, strip_wake_words, interpret, handle_command
 from Component.widget import start_widget_thread, set_widget_state
 from Component.ig_bot import start_ig_bot_thread, IG_BUSY
 
@@ -88,10 +88,20 @@ def start_telegram(config_data):
 
 def main():
     start_widget_thread()
-    set_widget_state("speaking")
     config_data = load_config()
-    speak("มีอะไรให้ ราฟาเอล ช่วยคะ")
+    set_widget_state("thinking")           # ระหว่างให้ LLM คิดคำทักทาย
+    try:
+        text = startup_greeting(config_data)
+    except Exception:
+        traceback.print_exc()
+        text = "มีอะไรให้ ราฟาเอล ช่วยคะ"
+    set_widget_state("speaking")
+    try:
+        speak(text)
+    except Exception:
+        traceback.print_exc()
     start_auto_skip_ads()
+    ...                                     # ที่เหลือเหมือนเดิม
     start_reminder_system()
     set_widget_state("hidden")
 
