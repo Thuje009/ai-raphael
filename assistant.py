@@ -1,5 +1,6 @@
 import datetime
 import os
+from random import random
 import re
 import time
 import winreg
@@ -18,6 +19,9 @@ import Component.note_search
 import pyautogui
 import pygetwindow as gw
 from yt_dlp import YoutubeDL
+
+from occasions import OCCASIONS
+import occasions
 
 try:
     import pyperclip      # pip install pyperclip (จำเป็นสำหรับพิมพ์ข้อความภาษาไทย)
@@ -56,6 +60,74 @@ CONFIRM_PROMPTS = {
     "close_other_windows": "ยืนยันปิดหน้าต่างอื่นทั้งหมดไหมคะ",
     "close_chrome": "ยืนยันปิด Chrome ทั้งหมดไหมคะ",
 }
+
+# =====================================================================
+# (ชั่วโมงเริ่ม, ชั่วโมงจบ, ประโยคที่สุ่มใช้)  ปรับช่วงเวลาและประโยคได้ตามชอบ
+# =====================================================================
+PERIODS = [(5, 12, "เช้า"), (12, 13, "เที่ยง"), (13, 17, "บ่าย"), (17, 19, "เย็น"), (19, 24, "ค่ำ"), (0, 5, "ดึก")]
+GREETINGS = [
+    (5, 12, ["อรุณสวัสดิ์ค่ะ มีอะไรให้ ราฟาเอล ช่วยไหมคะ",
+             "สวัสดีตอนเช้าค่ะ มีอะไรให้ ราฟาเอล ช่วยคะ"]),
+    (12, 13, ["สวัสดีตอนเที่ยงค่ะ มีอะไรให้ ราฟาเอล ช่วยคะ"]),
+    (13, 17, ["สวัสดีตอนบ่ายค่ะ มีอะไรให้ ราฟาเอล ช่วยคะ"]),
+    (17, 19, ["สวัสดีตอนเย็นค่ะ มีอะไรให้ ราฟาเอล ช่วยคะ"]),
+    (19, 24, ["สวัสดีตอนค่ำค่ะ มีอะไรให้ ราฟาเอล ช่วยคะ"]),
+    (0, 5,   ["ดึกแล้วนะคะ อย่าลืมพักผ่อนด้วยนะคะ มีอะไรให้ ราฟาเอล ช่วยไหมคะ"]),
+]
+
+def greeting(now=None):
+    hour = (now or datetime.datetime.now()).hour
+    for start, end, phrases in GREETINGS:
+        if start <= hour < end:
+            return random.choice(phrases)
+    return "มีอะไรให้ ราฟาเอล ช่วยคะ"
+def day_period(now=None):
+    hour = (now or datetime.datetime.now()).hour
+    return next((name for s, e, name in PERIODS if s <= hour < e), "")
+
+def _occasion_prompt(due, name):
+    occ, n = due["occ"], due["days_left"]
+    if occ.get("approx"):
+        when = f"ช่วงนี้ใกล้ถึง{occ['name']}แล้ว"
+    elif due["stage"] == "today":
+        when = f"วันนี้คือ{occ['name']}"
+    else:
+        when = f"อีก {n} วันจะถึง{occ['name']}"
+    who = f"ผู้ใช้ชื่อ {name}" if name else "ผู้ใช้"
+    return (
+        f"[ข้อความจากระบบ ไม่ใช่ผู้ใช้พูด] {who}เพิ่งเปิดคอมตอน{day_period()} "
+        f"ช่วยทักทายเขาแบบผู้ช่วยส่วนตัวที่สนิทกับท่านเหมือนคู่หู (ยังเรียก ท่าน แทนตัวเองว่า ดิฉัน ตามบุคลิก) อบอุ่น มีอารมณ์ขันเล็กน้อยได้ "
+        f"เริ่มด้วยคำทักตามช่วงเวลา แจ้งให้เขารู้ว่า: {when} แล้วอวยพรเรื่อง{occ['wish']}ด้วยคำของเธอเอง "
+        f"ไม่ท่องบทอวยพรสำเร็จรูป ห้ามสมมติเรื่องส่วนตัวของเขา (เช่น มีแฟนหรือครอบครัว) "
+        f"ไม่เกิน 3 ประโยค ปิดท้ายถามว่ามีอะไรให้ช่วยไหม ตอบเป็นคำพูดล้วน ไม่มีอีโมจิและ markdown ให้ intent เป็น answer"
+    )
+
+def startup_greeting(config=None):
+    cfg = config or {}
+    if not cfg.get("proactive_greetings", True):
+        return greeting()
+    due = OCCASIONS.due_occasion(cfg=cfg)
+    if not due:
+        return greeting()
+
+    occ, text = due["occ"], ""
+    if llm.llm_available():
+        try:
+            data = llm.ask(_occasion_prompt(due, cfg.get("user_name", "")),
+                           history=[], context=None, tier="smart")   # วันละครั้ง ใช้ตัวที่ภาษาไทยลื่นที่สุด
+            if data.get("intent") == "answer" and not data.get("llm_failed"):
+                text = (data.get("answer") or "").strip()
+        except Exception as e:
+            print(f"⚠️ ทักตามเทศกาลด้วย LLM ไม่สำเร็จ: {e}")
+
+    if not text:                         # ประโยคสำรอง (ไม่มีเน็ต/โควตาหมด)
+        head = (f"สุขสันต์{occ['name']}นะคะ" if due["stage"] == "today" and not occ.get("approx")
+                else f"ใกล้ถึง{occ['name']}แล้วนะคะ")
+        text = f"{head} ขอให้{occ['wish']}นะคะ"
+
+    occasions.mark_done(due["mark"])
+    conversation.add("(ราฟาเอลทักทายตามเทศกาล)", text)   # ให้ผู้ใช้ตอบ "ขอบคุณนะ" แล้วโมเดลรู้บริบท
+    return text
 
 # =====================================================================
 # Text & Wake Word Helpers
@@ -361,7 +433,8 @@ def interpret_basic(text):
         return toggle("settings")
     if has_any(text, ["control panel", "คอนโทรลพาเนล", "แผงควบคุม"]):
         return toggle("control_panel")
- 
+    if has_any(text, ["สวัสดี", "สวัสดิ์", "ทักทาย"]) and len(text) <= 20:
+        return result("greet")
     # =====================================================================
     # 14) ค้นหาข้อมูลออนไลน์
     # =====================================================================
@@ -602,6 +675,7 @@ COMMANDS = {
     "get_time": Component.time_reminder.cmd_get_time,
     "get_date": Component.time_reminder.cmd_get_date,
     "check_specific_date": Component.time_reminder.cmd_check_specific_date,
+    "greet": lambda _q: speak(greeting()),
 
     # =====================================================================
     # 7) การเตือน
