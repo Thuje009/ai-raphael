@@ -1,6 +1,6 @@
 import datetime
 import os
-from random import random
+import random as _rnd  
 import re
 import time
 import winreg
@@ -78,7 +78,7 @@ def greeting(now=None):
     hour = (now or datetime.datetime.now()).hour
     for start, end, phrases in GREETINGS:
         if start <= hour < end:
-            return random.choice(phrases)
+            return _rnd.choice(phrases)
     return "มีอะไรให้ ราฟาเอล ช่วยคะ"
 def day_period(now=None):
     hour = (now or datetime.datetime.now()).hour
